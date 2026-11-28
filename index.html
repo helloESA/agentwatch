@@ -545,12 +545,18 @@
       function readGetSale(i) {
         return ethCall(REGISTRY_ADDRESS, SEL.getSale + encUint(i)).then(function (r) {
           var hex = r.slice(2);
+          // getSale returns a single struct containing a string, so the
+          // returndata starts with a leading offset word (0x20) pointing
+          // to the tuple. Follow it: the tuple begins at that byte offset,
+          // and the name string's offset is relative to the tuple start.
+          var base = Number(decUint(hex, 0));
+          var baseWord = base / 32;
           return {
-            saleContract: decAddr(hex, 0),
-            name: decStringAt(hex, Number(decUint(hex, 1))),
-            maxSupply: decUint(hex, 2),
-            freeQuota: decUint(hex, 3),
-            active: decBool(hex, 4)
+            saleContract: decAddr(hex, baseWord),
+            name: decStringAt(hex, base + Number(decUint(hex, baseWord + 1))),
+            maxSupply: decUint(hex, baseWord + 2),
+            freeQuota: decUint(hex, baseWord + 3),
+            active: decBool(hex, baseWord + 4)
           };
         });
       }
