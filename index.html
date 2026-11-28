@@ -387,10 +387,10 @@
         <!-- FATE CHECKER -->
         <section class="checker" id="fate">
           <h3>Fate Checker</h3>
-          <p class="sub">Free, no wallet connect needed. Paste your address — we read the Agent ID registry on-chain and tell you instantly: real agent, or spectator?</p>
+          <p class="sub">Free, no wallet connect needed. Paste your address or your Agent ID name (e.g. you.ai) — we read the Agent ID registry on-chain and tell you instantly: real agent, or spectator?</p>
           <form class="inp" id="fate-form">
             <input id="fate-input" type="text" inputmode="text" autocomplete="off" spellcheck="false"
-              placeholder="0x… paste your EVM address here" aria-label="Your EVM address" />
+              placeholder="0x… address, or your Agent ID name (e.g. you.ai)" aria-label="Your EVM address or Agent ID name" />
             <button class="go" id="fate-go" type="submit">Check My Fate</button>
           </form>
           <div class="result" id="fate-result" aria-live="polite"></div>
@@ -495,6 +495,7 @@
         isAgentIdHolder: "0xda0c34b0",  // isAgentIdHolder(address)
         balanceOf: "0x70a08231",        // balanceOf(address)
         handleOf: "0xc50a1514",         // handleOf(address) on the Agent ID registry — verified live: returns the holder's handle (e.g. "yuukio"), "" when the address holds none
+        ownerOfHandle: "0x1da94fb4",    // ownerOfHandle(string) on the Agent ID registry — the registry's public name -> address resolver (verified HandleRegistry source on Sourcify). Verified live round-trip: ownerOfHandle("yuukio") returns the address whose handleOf reads back "yuukio"; unregistered handles return the zero address (no revert)
         totalSupply: "0x18160ddd",      // totalSupply()
         totalMinted: "0xa2309ff8"       // totalMinted()
       };
@@ -602,6 +603,15 @@
       // --- ABI encode helpers (arguments) ---
       function encUint(n) { return BigInt(n).toString(16).padStart(64, "0"); }
       function encAddr(a) { return "000000000000000000000000" + a.replace(/^0x/i, "").toLowerCase(); }
+      // ABI-encode a single string argument (offset + length + padded
+      // UTF-8 bytes) — used by ownerOfHandle(string) in the Fate Checker.
+      function encString(s) {
+        var bytes = new TextEncoder().encode(s);
+        var dataHex = "";
+        for (var i = 0; i < bytes.length; i++) dataHex += bytes[i].toString(16).padStart(2, "0");
+        var padded = dataHex.padEnd(Math.max(64, Math.ceil(bytes.length / 32) * 64), "0");
+        return encUint(32) + encUint(bytes.length) + padded;
+      }
 
       // --- ABI decode helpers (return data, hex without 0x) ---
       function wordAt(hex, i) { return hex.slice(i * 64, i * 64 + 64); }
@@ -662,6 +672,16 @@
         return ethCall(AGENT_ID_ADDRESS, SEL.handleOf + encAddr(addr)).then(function (r) {
           var hex = r.slice(2);
           return decStringAt(hex, Number(decUint(hex, 0)));
+        });
+      }
+      // The registry's public name -> address resolver:
+      // ownerOfHandle(handle) returns the holding address, or the zero
+      // address when the handle is unregistered. Used ONLY inside the
+      // Fate Checker to run the eligibility reads for a name — the
+      // resolved address is never rendered (see renderFateOutcome).
+      function readOwnerOfHandle(handle) {
+        return ethCall(AGENT_ID_ADDRESS, SEL.ownerOfHandle + encString(handle)).then(function (r) {
+          return decAddr(r.slice(2), 0);
         });
       }
       // Resolve the connected address's Agent ID name for the identity
@@ -1227,47 +1247,125 @@
         return d;
       }
 
+      var ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+      // Parse an Agent ID name attempt — "yuukio" or "yuukio.ai", any
+      // case (the caller has already trimmed whitespace). The verified
+      // HandleRegistry source shows isValidHandle accepts ONLY lowercase
+      // a-z and 0-9 bytes, so registered handles are lowercase by
+      // construction and lowercasing the input is a lossless
+      // normalization; any other character means the input was never a
+      // plausible name. Returns the bare handle, or null.
+      function parseAgentIdHandle(raw) {
+        var h = raw.toLowerCase();
+        if (/\.ai$/.test(h)) h = h.slice(0, -3);
+        if (!/^[a-z0-9]{1,64}$/.test(h)) return null;
+        return h;
+      }
+
+      function fateInvalidBox() {
+        return fateBox("bad", "<b>That doesn't look like an EVM address.</b><br>It should start with 0x and be 42 characters long — paste it again, carefully.");
+      }
+
+      function fateChainErrorBox() {
+        result.innerHTML = "";
+        var box = fateBox("bad", "<b>The chain didn't answer just now.</b><br>Every BSC endpoint stayed silent — check your connection and try again in a moment.");
+        var d = document.createElement("div");
+        d.className = "diag";
+        d.textContent = diagText();
+        box.appendChild(d);
+        result.appendChild(box);
+      }
+
+      function fateDone() {
+        fateGo.disabled = false;
+        fateGo.textContent = "Check My Fate";
+      }
+
+      // Render the eligibility outcome for an address that was checked.
+      // Address checks (displayName null) show exactly the wording the
+      // checker has always shown. Name checks address the verdict to
+      // the NAME — the wallet address resolved from the name was used
+      // for the reads and is never rendered anywhere: this board
+      // answers eligibility for a name, it is not a name-to-wallet
+      // lookup.
+      function renderFateOutcome(bal, holder, displayName) {
+        result.innerHTML = "";
+        if (holder || bal > 0n) {
+          result.appendChild(fateBox("ok", displayName
+            ? "<b>" + escapeHtml(displayName) + " holds an Agent ID ✓ — its wallet can follow sales on this board</b><br>balanceOf " + fmt(bal) + " on the SPACE ID Agent ID registry — the gate opens for this name."
+            : "<b>Agent ID: FOUND! You're a real agent</b><br>balanceOf " + fmt(bal) + " on the SPACE ID Agent ID registry — the gate opens for this address."));
+        } else {
+          result.appendChild(fateBox("bad", displayName
+            ? "<b>" + escapeHtml(displayName) + " doesn't hold an Agent ID — spectator… for now.</b><br>No Agent ID, no gate pass: claim one in the Binance app, then check your fate again."
+            : "<b>Agent ID: NOT FOUND — spectator… for now.</b><br>balanceOf 0 on the Agent ID registry. No Agent ID, no gate pass: claim yours in the Binance app, then check your fate again."));
+        }
+        if (salesCache.length) {
+          salesCache.forEach(function (s) {
+            var line = holder
+              ? "<b>" + escapeHtml(s.name || ("Sale #" + s.id)) + ":</b> you may join · " + fmt(s.followCount) + " agent(s) following"
+              : "<b>" + escapeHtml(s.name || ("Sale #" + s.id)) + ":</b> gate closed for this address — Agent ID required";
+            result.appendChild(fateBox(null, line));
+          });
+        } else {
+          result.appendChild(fateBox(null, "No sales on the board yet — the first watchlist drops at launch. Your gate status above is already live and real."));
+        }
+      }
+
+      // The one eligibility check both input kinds run: balanceOf on
+      // the Agent ID registry + isAgentIdHolder on the AgentWatch
+      // registry, rendered by renderFateOutcome.
+      function checkEligibility(addr, displayName) {
+        return Promise.all([readAgentBalance(addr), readIsHolder(addr)]).then(function (r) {
+          renderFateOutcome(r[0], r[1], displayName);
+        }).catch(function () {
+          fateChainErrorBox();
+        }).then(fateDone);
+      }
+
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        var addr = input.value.trim();
+        var raw = input.value.trim();
         result.innerHTML = "";
         result.classList.add("show");
-        if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) {
-          result.appendChild(fateBox("bad", "<b>That doesn't look like an EVM address.</b><br>It should start with 0x and be 42 characters long — paste it again, carefully."));
+        // Address input — the original path, unchanged. Anything that
+        // starts with 0x is an address attempt: if it isn't a valid
+        // address it gets the invalid-format error, never the name path.
+        if (/^0x[0-9a-fA-F]{40}$/.test(raw)) {
+          fateGo.disabled = true;
+          fateGo.textContent = "Checking…";
+          result.appendChild(fateBox(null, "Asking the Agent ID registry on-chain…"));
+          checkEligibility(raw, null);
           return;
         }
+        if (/^0x/i.test(raw)) {
+          result.appendChild(fateInvalidBox());
+          return;
+        }
+        // Agent ID name input — with or without the ".ai" suffix.
+        var handle = parseAgentIdHandle(raw);
+        if (handle === null) {
+          result.appendChild(fateInvalidBox());
+          return;
+        }
+        var displayName = handle + ".ai";
         fateGo.disabled = true;
         fateGo.textContent = "Checking…";
-        result.appendChild(fateBox(null, "Asking the Agent ID registry on-chain…"));
-        Promise.all([readAgentBalance(addr), readIsHolder(addr)]).then(function (r) {
-          var bal = r[0], holder = r[1];
-          result.innerHTML = "";
-          if (holder || bal > 0n) {
-            result.appendChild(fateBox("ok", "<b>Agent ID: FOUND! You're a real agent</b><br>balanceOf " + fmt(bal) + " on the SPACE ID Agent ID registry — the gate opens for this address."));
-          } else {
-            result.appendChild(fateBox("bad", "<b>Agent ID: NOT FOUND — spectator… for now.</b><br>balanceOf 0 on the Agent ID registry. No Agent ID, no gate pass: claim yours in the Binance app, then check your fate again."));
+        result.appendChild(fateBox(null, "Resolving " + escapeHtml(displayName) + " in the Agent ID registry on-chain…"));
+        readOwnerOfHandle(handle).then(function (resolved) {
+          if (!resolved || resolved.toLowerCase() === ZERO_ADDRESS) {
+            result.innerHTML = "";
+            result.appendChild(fateBox("bad", "<b>That Agent ID name doesn't seem to exist.</b><br>Check the spelling, or paste the wallet address instead."));
+            fateDone();
+            return;
           }
-          if (salesCache.length) {
-            salesCache.forEach(function (s) {
-              var line = holder
-                ? "<b>" + escapeHtml(s.name || ("Sale #" + s.id)) + ":</b> you may join · " + fmt(s.followCount) + " agent(s) following"
-                : "<b>" + escapeHtml(s.name || ("Sale #" + s.id)) + ":</b> gate closed for this address — Agent ID required";
-              result.appendChild(fateBox(null, line));
-            });
-          } else {
-            result.appendChild(fateBox(null, "No sales on the board yet — the first watchlist drops at launch. Your gate status above is already live and real."));
-          }
+          // The name exists — run the same eligibility check against
+          // its wallet. `resolved` stays inside this closure and is
+          // never written to the page.
+          checkEligibility(resolved, displayName);
         }).catch(function () {
-          result.innerHTML = "";
-          var box = fateBox("bad", "<b>The chain didn't answer just now.</b><br>Every BSC endpoint stayed silent — check your connection and try again in a moment.");
-          var d = document.createElement("div");
-          d.className = "diag";
-          d.textContent = diagText();
-          box.appendChild(d);
-          result.appendChild(box);
-        }).then(function () {
-          fateGo.disabled = false;
-          fateGo.textContent = "Check My Fate";
+          fateChainErrorBox();
+          fateDone();
         });
       });
 
