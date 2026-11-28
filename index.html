@@ -234,6 +234,13 @@
         overflow-wrap: anywhere; user-select: all; -webkit-user-select: all;
       }
       .agent-path .ap-note { font-size: 12.5px; line-height: 1.55; margin-top: 9px; }
+      .agent-prompt-text {
+        font-size: 13.5px; line-height: 1.6; color: var(--ink);
+        background: var(--purple-wash); border-radius: 8px; padding: 10px 11px;
+        overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+      }
+      .copy-prompt-btn { width: 100%; margin-top: 10px; }
+      .copy-prompt-btn.copied { background: var(--green); }
 
       /* empty state */
       .empty {
@@ -545,6 +552,11 @@
       var rpcIndex = 0;          // last endpoint that answered — tried first next time
       var lastRpcFailures = [];  // {endpoint, error} from the most recent exhausted call
       var salesCache = [];   // last successfully read active sales
+      // followCount summed across ALL sales in the registry (ids
+      // 0..saleCount-1), including inactive/deactivated ones: the
+      // Innovation gate counts interactions with the registry
+      // contract, not just with the sales currently displayed.
+      var agentsJoinedTotal = 0n;
       var connectedAddress = null;
       // The header's checked-identity tag: set ONLY by a Fate Checker
       // check that found an Agent ID. Page state only — it is a check
@@ -784,11 +796,15 @@
       }
 
       function renderStats() {
-        var open = 0, agents = 0n;
-        salesCache.forEach(function (s) { if (!isSoldOut(s)) open++; agents += s.followCount; });
+        // "sales on the radar" and "still catchable" describe only the
+        // active, displayed sales — those stay scoped to salesCache.
+        // "agents joined" is the registry-wide total (agentsJoinedTotal),
+        // which loadBoard sums across every registered sale, active or not.
+        var open = 0;
+        salesCache.forEach(function (s) { if (!isSoldOut(s)) open++; });
         document.getElementById("stat-total").textContent = String(salesCache.length);
         document.getElementById("stat-open").textContent = String(open);
-        document.getElementById("stat-agents").textContent = fmt(agents) + " / 30";
+        document.getElementById("stat-agents").textContent = fmt(agentsJoinedTotal) + " / 30";
       }
 
       function el(tag, cls, text) {
@@ -1011,11 +1027,50 @@
 
         var agentPath = el("div", "agent-path");
         agentPath.hidden = true;
-        agentPath.appendChild(el("div", "ap-label", "REGISTRY CONTRACT"));
-        agentPath.appendChild(el("code", null, REGISTRY_ADDRESS));
-        agentPath.appendChild(el("div", "ap-label", "CALL"));
-        agentPath.appendChild(el("code", null, "follow(" + s.id + ")"));
-        agentPath.appendChild(el("p", "ap-note", "Agentic Wallet holders follow through their wallet's agent session — no key export needed."));
+        var promptSaleName = s.name || ("Sale #" + s.id);
+        var agentPrompt = "Follow a sale on AgentWatch for me. Use my Agentic Wallet session on BSC \u2014 never export any key. Call follow(" + s.id + ") on the AgentWatch registry " + REGISTRY_ADDRESS + " with 0 value, gas only. This is " + promptSaleName + " (sale id " + s.id + "). It only succeeds if my address holds an Agent ID \u2014 if it reverts, report back to me instead of trying another wallet.";
+        var promptTextEl = el("p", "agent-prompt-text", agentPrompt);
+        agentPath.appendChild(promptTextEl);
+        var copyPromptBtn = el("button", "btn copy-prompt-btn", "Copy prompt");
+        copyPromptBtn.type = "button";
+        copyPromptBtn.setAttribute("aria-label", "Copy prompt for your agent");
+        (function (btn, text) {
+          var copyTimer = null;
+          btn.addEventListener("click", function () {
+            function showCopied() {
+              btn.textContent = "Copied \u2713";
+              btn.classList.add("copied");
+              if (copyTimer) clearTimeout(copyTimer);
+              copyTimer = setTimeout(function () {
+                btn.textContent = "Copy prompt";
+                btn.classList.remove("copied");
+              }, 2000);
+            }
+            function fallbackCopy() {
+              var ta = document.createElement("textarea");
+              ta.value = text;
+              ta.setAttribute("readonly", "");
+              ta.style.position = "fixed";
+              ta.style.top = "0";
+              ta.style.left = "0";
+              ta.style.opacity = "0";
+              document.body.appendChild(ta);
+              ta.focus();
+              ta.select();
+              ta.setSelectionRange(0, ta.value.length);
+              var ok = false;
+              try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+              document.body.removeChild(ta);
+              if (ok) showCopied();
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).then(showCopied).catch(fallbackCopy);
+            } else {
+              fallbackCopy();
+            }
+          });
+        })(copyPromptBtn, agentPrompt);
+        agentPath.appendChild(copyPromptBtn);
         panel.appendChild(agentPath);
         agentBtn.addEventListener("click", function () {
           agentPath.hidden = !agentPath.hidden;
@@ -1098,9 +1153,18 @@
         return readSaleCount().then(function (countBn) {
           var count = Number(countBn);
           var jobs = [];
-          for (var i = 0; i < count; i++) jobs.push(readSale(i));
-          return Promise.all(jobs);
-        }).then(function (all) {
+          var followJobs = [];
+          for (var i = 0; i < count; i++) {
+            jobs.push(readSale(i));
+            // The agents-joined counter reads followCount for EVERY
+            // registered id, not just the active ones readSale keeps —
+            // a follow on a deactivated sale still counts on-chain.
+            followJobs.push(readFollowCount(i).catch(function () { return 0n; }));
+          }
+          return Promise.all([Promise.all(jobs), Promise.all(followJobs)]);
+        }).then(function (res) {
+          var all = res[0], follows = res[1];
+          agentsJoinedTotal = follows.reduce(function (a, b) { return a + b; }, 0n);
           salesCache = all.filter(function (s) { return s !== null; });
           renderStats();
           renderCards();
