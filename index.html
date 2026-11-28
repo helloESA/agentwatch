@@ -428,7 +428,8 @@
         hasFollowed: "0xf7a08848",      // hasFollowed(uint256,address)
         isAgentIdHolder: "0xda0c34b0",  // isAgentIdHolder(address)
         balanceOf: "0x70a08231",        // balanceOf(address)
-        totalSupply: "0x18160ddd"       // totalSupply()
+        totalSupply: "0x18160ddd",      // totalSupply()
+        totalMinted: "0xa2309ff8"       // totalMinted()
       };
 
       var REGISTRY_ABI = [
@@ -567,6 +568,18 @@
       }
       function readTotalSupply(contract) {
         return ethCall(contract, SEL.totalSupply).then(function (r) { return decUint(r.slice(2), 0); });
+      }
+      function readTotalMinted(contract) {
+        return ethCall(contract, SEL.totalMinted).then(function (r) { return decUint(r.slice(2), 0); });
+      }
+      // Minted count: many sale contracts expose totalMinted() instead of
+      // totalSupply(), so try totalSupply() first and fall back to
+      // totalMinted(). If both calls fail the caller gets a rejection and
+      // the card degrades to the registered metadata, as before.
+      function readMinted(contract) {
+        return readTotalSupply(contract).catch(function () {
+          return readTotalMinted(contract);
+        });
       }
 
       function isSoldOut(s) {
@@ -767,7 +780,7 @@
           };
           return Promise.all([
             readFollowCount(i).catch(function () { return 0n; }),
-            readTotalSupply(s.saleContract).catch(function () { return null; })
+            readMinted(s.saleContract).catch(function () { return null; })
           ]).then(function (r) {
             sale.followCount = r[0];
             sale.totalSupply = r[1];
