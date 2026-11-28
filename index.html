@@ -104,7 +104,7 @@
       .stat b { display: block; font-family: "Baloo 2", sans-serif; font-size: 24px; font-weight: 800; }
       .stat span { font-size: 12px; color: var(--muted); font-weight: 600; }
       .stat.c1 { background: #ffe9a8; } .stat.c2 { background: #d3f9a5; }
-      .stat.c3 { background: #ffc7e3; } .stat.c4 { background: #bde0fe; }
+      .stat.c4 { background: #bde0fe; }
 
       /* board toolbar */
       .boardbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 2px 20px 4px; }
@@ -397,7 +397,6 @@
         <div class="stats">
           <div class="stat c1"><b id="stat-total">…</b><span>sales on the radar right now</span></div>
           <div class="stat c2"><b id="stat-open">…</b><span>still catchable</span></div>
-          <div class="stat c3"><b id="stat-agents">… / 30</b><span>agents joined so far (Innovation gate)</span></div>
           <div class="stat c4"><b>Live</b><span>on-chain reads, refreshed every minute</span></div>
         </div>
 
@@ -534,7 +533,6 @@
         totalSupply: "0x18160ddd",      // totalSupply()
         totalMinted: "0xa2309ff8"       // totalMinted()
       };
-
       var REGISTRY_ABI = [
         { "inputs": [], "name": "saleCount", "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }], "stateMutability": "view", "type": "function" },
         { "inputs": [{ "internalType": "uint256", "name": "saleId", "type": "uint256" }], "name": "getSale", "outputs": [{ "components": [
@@ -552,11 +550,6 @@
       var rpcIndex = 0;          // last endpoint that answered — tried first next time
       var lastRpcFailures = [];  // {endpoint, error} from the most recent exhausted call
       var salesCache = [];   // last successfully read active sales
-      // followCount summed across ALL sales in the registry (ids
-      // 0..saleCount-1), including inactive/deactivated ones: the
-      // Innovation gate counts interactions with the registry
-      // contract, not just with the sales currently displayed.
-      var agentsJoinedTotal = 0n;
       var connectedAddress = null;
       // The header's checked-identity tag: set ONLY by a Fate Checker
       // check that found an Agent ID. Page state only — it is a check
@@ -798,13 +791,10 @@
       function renderStats() {
         // "sales on the radar" and "still catchable" describe only the
         // active, displayed sales — those stay scoped to salesCache.
-        // "agents joined" is the registry-wide total (agentsJoinedTotal),
-        // which loadBoard sums across every registered sale, active or not.
         var open = 0;
         salesCache.forEach(function (s) { if (!isSoldOut(s)) open++; });
         document.getElementById("stat-total").textContent = String(salesCache.length);
         document.getElementById("stat-open").textContent = String(open);
-        document.getElementById("stat-agents").textContent = fmt(agentsJoinedTotal) + " / 30";
       }
 
       function el(tag, cls, text) {
@@ -1153,18 +1143,11 @@
         return readSaleCount().then(function (countBn) {
           var count = Number(countBn);
           var jobs = [];
-          var followJobs = [];
           for (var i = 0; i < count; i++) {
             jobs.push(readSale(i));
-            // The agents-joined counter reads followCount for EVERY
-            // registered id, not just the active ones readSale keeps —
-            // a follow on a deactivated sale still counts on-chain.
-            followJobs.push(readFollowCount(i).catch(function () { return 0n; }));
           }
-          return Promise.all([Promise.all(jobs), Promise.all(followJobs)]);
-        }).then(function (res) {
-          var all = res[0], follows = res[1];
-          agentsJoinedTotal = follows.reduce(function (a, b) { return a + b; }, 0n);
+          return Promise.all(jobs);
+        }).then(function (all) {
           salesCache = all.filter(function (s) { return s !== null; });
           renderStats();
           renderCards();
