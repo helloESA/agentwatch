@@ -45,8 +45,12 @@ see below) — never by editing the web page.
 
 - `follow(saleId)` is the only public write. It is **non-payable**: the
   contract never receives, holds, or moves user funds or tokens. Gas only.
-- The owner (the deployer wallet) can add, update, and deactivate sale
-  listings, and can transfer ownership. The owner **cannot** touch user
+- The owner can add, update, and deactivate sale
+  listings, and can transfer ownership. Current owner:
+  `0xe61F684E5CbF7663C9FB6D22CD87673a9Db8F64f` (the project's Binance
+  Agentic Wallet, transferred from the deployer wallet on 28 Nov 2026 so
+  new listings can be published as they are vetted). The owner **cannot**
+  touch user
   assets — the contract holds none — and cannot change the Agent ID gate,
   which is hard-coded to the official registry address.
 - The Fate Checker is read-only: paste any EVM address and see whether it
