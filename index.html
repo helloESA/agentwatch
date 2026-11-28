@@ -83,6 +83,8 @@
       }
       .wallet-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
       .wallet-btn.connected { background: var(--ink); color: var(--yellow); }
+      .wallet-btn .w-name { display: block; font-size: 13px; line-height: 1.2; }
+      .wallet-btn .w-addr { display: block; font-family: "Nunito", sans-serif; font-size: 10px; font-weight: 700; line-height: 1.25; letter-spacing: .3px; opacity: .72; }
       .disconnect-btn {
         font-family: "Baloo 2", sans-serif; font-size: 12.5px; font-weight: 700;
         background: #fff; color: var(--muted); border: 2.5px solid #cfc9de;
@@ -492,6 +494,7 @@
         hasFollowed: "0xf7a08848",      // hasFollowed(uint256,address)
         isAgentIdHolder: "0xda0c34b0",  // isAgentIdHolder(address)
         balanceOf: "0x70a08231",        // balanceOf(address)
+        handleOf: "0xc50a1514",         // handleOf(address) on the Agent ID registry — verified live: returns the holder's handle (e.g. "yuukio"), "" when the address holds none
         totalSupply: "0x18160ddd",      // totalSupply()
         totalMinted: "0xa2309ff8"       // totalMinted()
       };
@@ -514,6 +517,11 @@
       var lastRpcFailures = [];  // {endpoint, error} from the most recent exhausted call
       var salesCache = [];   // last successfully read active sales
       var connectedAddress = null;
+      // Session cache for Agent ID names, keyed by lowercase address.
+      // A key's presence means that address was already resolved this
+      // session (value = ".ai" display name, or null = holds no Agent ID),
+      // so the 60s board refresh and repeat renders never re-resolve it.
+      var agentIdNameCache = {};
       var boardLoading = false;
 
       var boardEl = document.getElementById("board-cards");
@@ -645,6 +653,44 @@
       }
       function readAgentBalance(addr) {
         return ethCall(AGENT_ID_ADDRESS, SEL.balanceOf + encAddr(addr)).then(function (r) { return decUint(r.slice(2), 0); });
+      }
+      // The registry's own name accessor: handleOf(address) returns the
+      // holder's handle as a plain string ("" for non-holders). Verified
+      // against the live contract — it is not enumerable, so there is no
+      // token-id detour; this is the direct address -> name path.
+      function readHandle(addr) {
+        return ethCall(AGENT_ID_ADDRESS, SEL.handleOf + encAddr(addr)).then(function (r) {
+          var hex = r.slice(2);
+          return decStringAt(hex, Number(decUint(hex, 0)));
+        });
+      }
+      // Resolve the connected address's Agent ID name for the identity
+      // chip. Read-only and fully failure-silent: any error, a zero
+      // balance, or an empty handle leaves the chip on the plain
+      // truncated address. Successful resolutions (and confirmed
+      // non-holders) are cached for the session; failures are not, so a
+      // later reconnect can try again.
+      function resolveAgentIdName(addr) {
+        if (!addr) return;
+        var key = addr.toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(agentIdNameCache, key)) {
+          if (connectedAddress && connectedAddress.toLowerCase() === key) updateWalletUI();
+          return;
+        }
+        readAgentBalance(addr).then(function (bal) {
+          if (bal <= 0n) {
+            agentIdNameCache[key] = null;
+            return null;
+          }
+          return readHandle(addr).then(function (handle) {
+            var h = (handle || "").trim();
+            agentIdNameCache[key] = h ? (/.ai$/i.test(h) ? h : h + ".ai") : null;
+          });
+        }).catch(function () {
+          // Silent fallback — the address chip stays as it is.
+        }).then(function () {
+          if (connectedAddress && connectedAddress.toLowerCase() === key) updateWalletUI();
+        });
       }
       function readTotalSupply(contract) {
         return ethCall(contract, SEL.totalSupply).then(function (r) { return decUint(r.slice(2), 0); });
@@ -973,11 +1019,23 @@
       // ============ Wallet + Follow (the only write action) ============
       function updateWalletUI() {
         if (connectedAddress) {
-          walletBtn.textContent = shortAddr(connectedAddress);
+          var displayName = agentIdNameCache[connectedAddress.toLowerCase()];
+          if (displayName) {
+            // Identity badge: the Agent ID name is the primary label,
+            // the truncated address stays visible underneath it (and
+            // the full address is on the tooltip).
+            walletBtn.innerHTML = "";
+            walletBtn.appendChild(el("span", "w-name", displayName));
+            walletBtn.appendChild(el("span", "w-addr", shortAddr(connectedAddress)));
+          } else {
+            walletBtn.textContent = shortAddr(connectedAddress);
+          }
+          walletBtn.title = connectedAddress;
           walletBtn.classList.add("connected");
           if (disconnectBtn) disconnectBtn.hidden = false;
         } else {
           walletBtn.textContent = "Connect Wallet";
+          walletBtn.removeAttribute("title");
           walletBtn.classList.remove("connected");
           if (disconnectBtn) disconnectBtn.hidden = true;
         }
@@ -999,6 +1057,7 @@
           }
         } catch (e) { /* local state is cleared regardless */ }
         connectedAddress = null;
+        agentIdNameCache = {};
         updateWalletUI();
         resetFollowButtons();
         document.querySelectorAll(".follow-msg").forEach(function (m) {
@@ -1060,6 +1119,7 @@
           return signer.getAddress().then(function (addr) {
             connectedAddress = addr;
             updateWalletUI();
+            resolveAgentIdName(addr);
             return { signer: signer, address: addr };
           });
         });
@@ -1140,10 +1200,12 @@
       if (window.ethereum && window.ethereum.on) {
         window.ethereum.on("accountsChanged", function (accounts) {
           connectedAddress = accounts && accounts.length ? accounts[0] : null;
+          if (!connectedAddress) agentIdNameCache = {};
           updateWalletUI();
           if (!connectedAddress) {
             resetFollowButtons();
           } else {
+            resolveAgentIdName(connectedAddress);
             resetFollowButtons();
             refreshFollowStates();
           }
