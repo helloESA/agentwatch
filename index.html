@@ -83,6 +83,14 @@
       }
       .wallet-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
       .wallet-btn.connected { background: var(--ink); color: var(--yellow); }
+      .disconnect-btn {
+        font-family: "Baloo 2", sans-serif; font-size: 12.5px; font-weight: 700;
+        background: #fff; color: var(--muted); border: 2.5px solid #cfc9de;
+        border-radius: 20px; padding: 6px 12px; box-shadow: 3px 3px 0 #cfc9de;
+        transition: transform .08s ease, box-shadow .08s ease; min-height: 2rem;
+      }
+      .disconnect-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #cfc9de; }
+      .disconnect-btn[hidden] { display: none; }
 
       /* hero */
       .hero { padding: 30px 20px 6px; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
@@ -114,9 +122,46 @@
       .refresh-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
       .refresh-btn[disabled] { opacity: .55; cursor: wait; }
 
-      /* sale cards */
-      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; padding: 14px 20px 24px; }
-      .card { border: 3px solid var(--ink); border-radius: 16px; background: #fff; padding: 18px 16px 16px; box-shadow: 5px 5px 0 var(--ink); position: relative; display: flex; flex-direction: column; }
+      /* sale cards — horizontal carousel track with scroll-snap */
+      .cards {
+        display: flex; gap: 18px; padding: 20px 20px 24px;
+        overflow-x: auto; overflow-y: hidden;
+        scroll-snap-type: x mandatory; scroll-behavior: smooth;
+        scrollbar-width: thin; scrollbar-color: var(--purple-soft) transparent;
+        -webkit-overflow-scrolling: touch;
+      }
+      .cards::-webkit-scrollbar { height: 8px; }
+      .cards::-webkit-scrollbar-thumb { background: var(--purple-soft); border-radius: 8px; }
+      .cards::-webkit-scrollbar-track { background: transparent; }
+      .card {
+        flex: 0 0 calc((100% - 36px) / 3); scroll-snap-align: start; scroll-snap-stop: always;
+        border: 3px solid var(--ink); border-radius: 16px; background: #fff; padding: 18px 16px 16px; box-shadow: 5px 5px 0 var(--ink); position: relative; display: flex; flex-direction: column;
+      }
+      @media (max-width: 900px) {
+        .card { flex-basis: calc((100% - 18px) / 2); }
+      }
+
+      /* carousel controls */
+      .carousel-controls { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 0 20px 22px; margin-top: -8px; }
+      .carousel-controls[hidden] { display: none; }
+      .car-btn {
+        width: 44px; height: 44px; flex: none; border-radius: 50%;
+        border: 2.5px solid var(--ink); background: #fff; color: var(--ink);
+        font-family: "Baloo 2", sans-serif; font-size: 24px; font-weight: 800; line-height: 1;
+        display: inline-flex; align-items: center; justify-content: center;
+        box-shadow: 3px 3px 0 var(--ink);
+        transition: transform .08s ease, box-shadow .08s ease, opacity .15s ease;
+      }
+      .car-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+      .car-btn[disabled] { opacity: .35; cursor: default; box-shadow: none; }
+      .car-btn[disabled]:active { transform: none; }
+      .car-dots { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+      .car-dot {
+        width: 13px; height: 13px; min-height: 0; padding: 0; flex: none;
+        border-radius: 50%; border: 2.5px solid var(--ink); background: #fff;
+        transition: background .15s ease, transform .15s ease;
+      }
+      .car-dot.active { background: var(--purple); transform: scale(1.2); }
       .sticker {
         position: absolute; top: -14px; right: 14px; font-family: "Baloo 2", sans-serif;
         font-size: 12.5px; font-weight: 800; padding: 5px 13px; border-radius: 20px;
@@ -164,7 +209,7 @@
 
       /* empty state */
       .empty {
-        grid-column: 1 / -1; border: 3px dashed #b9b2cc; border-radius: 16px; background: #fff;
+        flex: 1 0 100%; border: 3px dashed #b9b2cc; border-radius: 16px; background: #fff;
         padding: 34px 22px 28px; text-align: center;
       }
       .empty svg { width: 92px; height: 92px; margin-bottom: 8px; }
@@ -247,6 +292,7 @@
 
       @media (prefers-reduced-motion: reduce) {
         html { scroll-behavior: auto; }
+        .cards { scroll-behavior: auto; }
         .gate-chip .dot { animation: none; }
         .empty .sweep { animation: none; }
         .bar i { transition: none; }
@@ -259,6 +305,8 @@
         .hero { padding-top: 22px; }
         .mascot-wrap { margin: 0 auto; }
         .cards, .stats, .steps, .coverage, .boardbar { padding-left: 14px; padding-right: 14px; }
+        .card { flex-basis: 84%; }
+        .carousel-controls { padding-left: 14px; padding-right: 14px; }
         .checker { margin-left: 14px; margin-right: 14px; }
         .site-head, .hero, .site-foot { padding-left: 14px; padding-right: 14px; }
       }
@@ -279,6 +327,7 @@
           <div class="head-right">
             <div class="gate-chip"><span class="dot"></span>Agent ID gate: ON</div>
             <button class="wallet-btn" id="wallet-btn" type="button">Connect Wallet</button>
+            <button class="disconnect-btn" id="disconnect-btn" type="button" hidden>Disconnect</button>
           </div>
         </header>
 
@@ -321,12 +370,17 @@
           <span class="board-status" id="board-status" aria-live="polite">Warming up the radar…</span>
           <button class="refresh-btn" id="refresh-btn" type="button">↻ Refresh</button>
         </div>
-        <section class="cards" id="board-cards" aria-live="polite">
+        <section class="cards" id="board-cards" aria-live="polite" aria-label="Registered sales carousel">
           <div class="empty">
             <h3>Reading the chain…</h3>
             <p>The radar is asking the AgentWatch registry on BNB Smart Chain what's on the board right now.</p>
           </div>
         </section>
+        <div class="carousel-controls" id="carousel-controls" hidden>
+          <button class="car-btn" id="car-prev" type="button" aria-label="Previous sales">‹</button>
+          <div class="car-dots" id="car-dots" role="group" aria-label="Carousel position"></div>
+          <button class="car-btn" id="car-next" type="button" aria-label="Next sales">›</button>
+        </div>
 
         <!-- FATE CHECKER -->
         <section class="checker" id="fate">
@@ -466,6 +520,16 @@
       var statusEl = document.getElementById("board-status");
       var refreshBtn = document.getElementById("refresh-btn");
       var walletBtn = document.getElementById("wallet-btn");
+      var disconnectBtn = document.getElementById("disconnect-btn");
+      var carouselControlsEl = document.getElementById("carousel-controls");
+      var carouselDotsEl = document.getElementById("car-dots");
+      var carouselPrevBtn = document.getElementById("car-prev");
+      var carouselNextBtn = document.getElementById("car-next");
+      // Carousel position memory: the board re-renders every 60s, so the
+      // current index is tracked continuously and restored after each
+      // render — browsing never snaps back to the first card.
+      var carouselSavedIndex = 0;
+      var carouselDotsCount = -1; // dots are rebuilt only when this changes
 
       function fmt(bi) { return bi.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
       function shortAddr(a) { return a.slice(0, 6) + "…" + a.slice(-4); }
@@ -617,7 +681,78 @@
         return n;
       }
 
+      // ============ Carousel: track geometry, dots, arrows ============
+      var CAROUSEL_GAP = 18;
+      function carouselCards() { return boardEl.querySelectorAll(".card"); }
+      function carouselStep() {
+        var c = boardEl.querySelector(".card");
+        if (!c) return 0;
+        return c.getBoundingClientRect().width + CAROUSEL_GAP;
+      }
+      function carouselVisibleCount() {
+        var step = carouselStep();
+        if (!step) return 1;
+        return Math.max(1, Math.round(boardEl.clientWidth / step));
+      }
+      function carouselMaxIndex() {
+        var n = carouselCards().length;
+        if (!n) return 0;
+        return Math.max(0, n - carouselVisibleCount());
+      }
+      function carouselCurrentIndex() {
+        var step = carouselStep();
+        if (!step) return carouselSavedIndex;
+        var idx = Math.round(boardEl.scrollLeft / step);
+        return Math.max(0, Math.min(carouselMaxIndex(), idx));
+      }
+      function carouselScrollToIndex(idx, smooth) {
+        var step = carouselStep();
+        if (!step) return;
+        var target = Math.max(0, Math.min(carouselMaxIndex(), idx));
+        boardEl.scrollTo({ left: target * step, behavior: smooth ? "smooth" : "instant" });
+      }
+      function updateCarouselUI() {
+        var cards = carouselCards();
+        if (!cards.length) { carouselControlsEl.hidden = true; return; }
+        var positions = carouselMaxIndex() + 1;
+        var canScroll = boardEl.scrollWidth > boardEl.clientWidth + 2 && positions > 1;
+        carouselControlsEl.hidden = !canScroll;
+        if (!canScroll) return;
+        if (carouselDotsCount !== positions) {
+          carouselDotsCount = positions;
+          carouselDotsEl.innerHTML = "";
+          for (var d = 0; d < positions; d++) {
+            (function (pos) {
+              var dot = el("button", "car-dot");
+              dot.type = "button";
+              dot.setAttribute("aria-label", "Go to position " + (pos + 1) + " of " + positions);
+              dot.addEventListener("click", function () { carouselScrollToIndex(pos, true); });
+              carouselDotsEl.appendChild(dot);
+            })(d);
+          }
+        }
+        var cur = carouselCurrentIndex();
+        var dots = carouselDotsEl.querySelectorAll(".car-dot");
+        dots.forEach(function (dot, i) {
+          dot.classList.toggle("active", i === cur);
+          if (i === cur) dot.setAttribute("aria-current", "true");
+          else dot.removeAttribute("aria-current");
+        });
+        carouselPrevBtn.disabled = boardEl.scrollLeft <= 4;
+        carouselNextBtn.disabled = boardEl.scrollLeft >= boardEl.scrollWidth - boardEl.clientWidth - 4;
+      }
+      boardEl.addEventListener("scroll", function () {
+        if (carouselCards().length) carouselSavedIndex = carouselCurrentIndex();
+        updateCarouselUI();
+      }, { passive: true });
+      carouselPrevBtn.addEventListener("click", function () { carouselScrollToIndex(carouselCurrentIndex() - 1, true); });
+      carouselNextBtn.addEventListener("click", function () { carouselScrollToIndex(carouselCurrentIndex() + 1, true); });
+      window.addEventListener("resize", function () { carouselDotsCount = -1; updateCarouselUI(); });
+
       function renderEmpty() {
+        carouselSavedIndex = 0;
+        carouselDotsCount = -1;
+        carouselControlsEl.hidden = true;
         boardEl.innerHTML = "";
         var box = el("div", "empty");
         box.innerHTML =
@@ -639,6 +774,8 @@
       }
 
       function renderError(msg, diag) {
+        carouselDotsCount = -1;
+        carouselControlsEl.hidden = true;
         boardEl.innerHTML = "";
         var box = el("div", "empty");
         box.appendChild(el("h3", null, "The radar couldn't reach the chain"));
@@ -747,8 +884,26 @@
 
       function renderCards() {
         if (!salesCache.length) { renderEmpty(); return; }
+        // Remember where the visitor is in the carousel before the
+        // re-render wipes the track, then restore it afterwards so the
+        // 60s auto-refresh never jumps back to the first card.
+        if (carouselCards().length) carouselSavedIndex = carouselCurrentIndex();
         boardEl.innerHTML = "";
         salesCache.forEach(function (s) { boardEl.appendChild(buildCard(s)); });
+        carouselDotsCount = -1;
+        var restoreIndex = Math.min(carouselSavedIndex, carouselMaxIndex());
+        requestAnimationFrame(function () {
+          carouselScrollToIndex(restoreIndex, false);
+          carouselSavedIndex = restoreIndex;
+          updateCarouselUI();
+          // Card shadows/fonts can settle a frame later; re-assert once.
+          requestAnimationFrame(function () {
+            if (carouselCards().length) {
+              carouselScrollToIndex(restoreIndex, false);
+              updateCarouselUI();
+            }
+          });
+        });
         refreshFollowStates();
       }
 
@@ -816,6 +971,43 @@
       }
 
       // ============ Wallet + Follow (the only write action) ============
+      function updateWalletUI() {
+        if (connectedAddress) {
+          walletBtn.textContent = shortAddr(connectedAddress);
+          walletBtn.classList.add("connected");
+          if (disconnectBtn) disconnectBtn.hidden = false;
+        } else {
+          walletBtn.textContent = "Connect Wallet";
+          walletBtn.classList.remove("connected");
+          if (disconnectBtn) disconnectBtn.hidden = true;
+        }
+      }
+      function resetFollowButtons() {
+        document.querySelectorAll(".follow-btn").forEach(function (b) {
+          if (b.classList.contains("off")) return;
+          b.disabled = false;
+          b.classList.remove("following");
+          b.textContent = "Follow";
+        });
+      }
+      function disconnectWallet() {
+        var provider = window.ethereum;
+        try {
+          if (provider && typeof provider.disconnect === "function") {
+            var p = provider.disconnect();
+            if (p && typeof p.catch === "function") p.catch(function () {});
+          }
+        } catch (e) { /* local state is cleared regardless */ }
+        connectedAddress = null;
+        updateWalletUI();
+        resetFollowButtons();
+        document.querySelectorAll(".follow-msg").forEach(function (m) {
+          m.className = "follow-msg";
+          m.textContent = "";
+        });
+      }
+      if (disconnectBtn) disconnectBtn.addEventListener("click", disconnectWallet);
+
       function cardMsg(btn, kind, text) {
         var card = btn.closest(".card");
         if (!card) return;
@@ -867,8 +1059,7 @@
         }).then(function (signer) {
           return signer.getAddress().then(function (addr) {
             connectedAddress = addr;
-            walletBtn.textContent = shortAddr(addr);
-            walletBtn.classList.add("connected");
+            updateWalletUI();
             return { signer: signer, address: addr };
           });
         });
@@ -949,16 +1140,11 @@
       if (window.ethereum && window.ethereum.on) {
         window.ethereum.on("accountsChanged", function (accounts) {
           connectedAddress = accounts && accounts.length ? accounts[0] : null;
+          updateWalletUI();
           if (!connectedAddress) {
-            walletBtn.textContent = "Connect Wallet";
-            walletBtn.classList.remove("connected");
+            resetFollowButtons();
           } else {
-            walletBtn.textContent = shortAddr(connectedAddress);
-            walletBtn.classList.add("connected");
-            document.querySelectorAll(".follow-btn").forEach(function (b) {
-              if (b.classList.contains("off")) return;
-              b.disabled = false; b.classList.remove("following"); b.textContent = "Follow";
-            });
+            resetFollowButtons();
             refreshFollowStates();
           }
         });
