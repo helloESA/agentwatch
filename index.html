@@ -153,6 +153,8 @@
       .btn.ghost:active { box-shadow: 1px 1px 0 #cfc9de; }
       .btn.off { background: #eee; color: #a49ebd; border-color: #d8d3e6; box-shadow: none; cursor: not-allowed; }
       .btn[disabled] { cursor: not-allowed; }
+      .btn.visit { background: var(--purple); color: #fff; }
+      .btns.visit-row { margin-top: 8px; }
       .card .note { margin-top: 10px; }
       .follow-msg { display: none; margin-top: 10px; font-size: 12.5px; font-weight: 700; line-height: 1.5; border-radius: 10px; padding: 8px 11px; }
       .follow-msg.show { display: block; }
@@ -418,6 +420,14 @@
         "https://bsc-rpc.publicnode.com"
       ];
       var BSC_CHAIN_ID_HEX = "0x38"; // 56
+      // Curated sale website links — the registry stores no URL, so the
+      // board maps sale contract addresses (lowercase) to their sites.
+      // A sale with no entry here simply shows no "Visit sale" button.
+      var SALE_LINKS = {
+        "0x1296da72914ea99a6ac0d0c94afba2d890dfa25b": "https://duneid.fun/",
+        "0x9ba4b1a4c0519b5dd8f773d7757fa2e3dbc666e0": "https://triforge.fun/",
+        "0xdc3b32abd7c618d33fd57a1ab95ecdd70065e785": "https://synthgenesis-site.pages.dev"
+      };
       // Function selectors (first 4 bytes of keccak256 of the signature),
       // verified against the live contracts. All reads are hand-built
       // eth_call payloads over plain fetch — no library needed.
@@ -714,6 +724,16 @@
           btns.appendChild(check);
         }
         card.appendChild(btns);
+
+        var visitUrl = SALE_LINKS[(s.contract || "").toLowerCase()];
+        if (visitUrl) {
+          var visitRow = el("div", "btns visit-row");
+          var visit = el("a", "btn visit", "Visit sale ↗");
+          visit.href = visitUrl;
+          visit.target = "_blank"; visit.rel = "noopener";
+          visitRow.appendChild(visit);
+          card.appendChild(visitRow);
+        }
 
         var msg = el("div", "follow-msg");
         msg.setAttribute("aria-live", "polite");
