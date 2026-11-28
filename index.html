@@ -75,24 +75,20 @@
       }
       .gate-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #2e9e4f; border: 2px solid var(--ink); animation: blink 1.6s infinite; }
       @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-      .wallet-btn {
-        font-family: "Baloo 2", sans-serif; font-size: 13px; font-weight: 700;
-        background: var(--purple); color: #fff; border: 2.5px solid var(--ink);
-        border-radius: 20px; padding: 6px 14px; box-shadow: 3px 3px 0 var(--ink);
-        transition: transform .08s ease, box-shadow .08s ease; min-height: 2rem;
+      .checked-tag {
+        font-size: 12.5px; font-weight: 800; background: var(--green-wash);
+        border: 2px solid var(--ink); border-radius: 20px; padding: 5px 8px 5px 12px;
+        display: inline-flex; align-items: center; gap: 8px; min-height: 2rem;
+        max-width: 100%; overflow-wrap: anywhere;
       }
-      .wallet-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
-      .wallet-btn.connected { background: var(--ink); color: var(--yellow); }
-      .wallet-btn .w-name { display: block; font-size: 13px; line-height: 1.2; }
-      .wallet-btn .w-addr { display: block; font-family: "Nunito", sans-serif; font-size: 10px; font-weight: 700; line-height: 1.25; letter-spacing: .3px; opacity: .72; }
-      .disconnect-btn {
-        font-family: "Baloo 2", sans-serif; font-size: 12.5px; font-weight: 700;
-        background: #fff; color: var(--muted); border: 2.5px solid #cfc9de;
-        border-radius: 20px; padding: 6px 12px; box-shadow: 3px 3px 0 #cfc9de;
-        transition: transform .08s ease, box-shadow .08s ease; min-height: 2rem;
+      .checked-tag[hidden] { display: none; }
+      .checked-tag .checked-label { color: var(--muted); font-weight: 700; }
+      .checked-dismiss {
+        width: 22px; height: 22px; min-height: 0; flex: none; padding: 0;
+        border-radius: 50%; border: 2px solid var(--ink); background: #fff;
+        font-size: 14px; font-weight: 800; line-height: 1; color: var(--ink);
+        display: inline-flex; align-items: center; justify-content: center;
       }
-      .disconnect-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #cfc9de; }
-      .disconnect-btn[hidden] { display: none; }
 
       /* hero */
       .hero { padding: 30px 20px 6px; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
@@ -208,6 +204,36 @@
       .follow-msg.info { background: var(--purple-wash); }
       .follow-msg.ok { background: var(--green-wash); }
       .follow-msg.warn { background: #ffe3d9; }
+
+      /* follow paths panel — opened by a card's Follow button */
+      .follow-panel {
+        margin-top: 12px; border: 2.5px solid var(--ink); border-radius: 12px;
+        background: var(--purple-wash); padding: 12px; text-align: left;
+      }
+      .follow-panel[hidden] { display: none; }
+      .follow-panel-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+      .follow-panel-head b { flex: 1; font-family: "Baloo 2", sans-serif; font-size: 14.5px; line-height: 1.3; }
+      .follow-panel-close {
+        width: 26px; height: 26px; min-height: 0; flex: none; padding: 0;
+        border-radius: 50%; border: 2px solid var(--ink); background: #fff;
+        font-size: 15px; font-weight: 800; line-height: 1; color: var(--ink);
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .follow-path { margin-top: 10px; }
+      .follow-path:first-of-type { margin-top: 0; }
+      .follow-path .btn { width: 100%; }
+      .follow-path .path-note { font-size: 12px; color: #5c5670; line-height: 1.5; margin-top: 6px; }
+      .agent-path { margin-top: 10px; background: #fff; border: 2px solid var(--ink); border-radius: 10px; padding: 10px 11px; }
+      .agent-path[hidden] { display: none; }
+      .agent-path .ap-label { font-size: 11px; font-weight: 800; letter-spacing: .6px; color: var(--muted); margin-top: 8px; }
+      .agent-path .ap-label:first-child { margin-top: 0; }
+      .agent-path code {
+        display: block; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 11.5px; line-height: 1.5; background: var(--purple-wash);
+        border-radius: 6px; padding: 5px 8px; margin-top: 3px;
+        overflow-wrap: anywhere; user-select: all; -webkit-user-select: all;
+      }
+      .agent-path .ap-note { font-size: 12.5px; line-height: 1.55; margin-top: 9px; }
 
       /* empty state */
       .empty {
@@ -328,8 +354,10 @@
           </nav>
           <div class="head-right">
             <div class="gate-chip"><span class="dot"></span>Agent ID gate: ON</div>
-            <button class="wallet-btn" id="wallet-btn" type="button">Connect Wallet</button>
-            <button class="disconnect-btn" id="disconnect-btn" type="button" hidden>Disconnect</button>
+            <div class="checked-tag" id="checked-tag" hidden>
+              <span id="checked-tag-text"></span>
+              <button class="checked-dismiss" id="checked-dismiss" type="button" aria-label="Dismiss checked identity">×</button>
+            </div>
           </div>
         </header>
 
@@ -518,6 +546,10 @@
       var lastRpcFailures = [];  // {endpoint, error} from the most recent exhausted call
       var salesCache = [];   // last successfully read active sales
       var connectedAddress = null;
+      // The header's checked-identity tag: set ONLY by a Fate Checker
+      // check that found an Agent ID. Page state only — it is a check
+      // result, never a login or connection.
+      var checkedIdentity = null;
       // Session cache for Agent ID names, keyed by lowercase address.
       // A key's presence means that address was already resolved this
       // session (value = ".ai" display name, or null = holds no Agent ID),
@@ -528,8 +560,9 @@
       var boardEl = document.getElementById("board-cards");
       var statusEl = document.getElementById("board-status");
       var refreshBtn = document.getElementById("refresh-btn");
-      var walletBtn = document.getElementById("wallet-btn");
-      var disconnectBtn = document.getElementById("disconnect-btn");
+      var checkedTagEl = document.getElementById("checked-tag");
+      var checkedTagTextEl = document.getElementById("checked-tag-text");
+      var checkedDismissBtn = document.getElementById("checked-dismiss");
       var carouselControlsEl = document.getElementById("carousel-controls");
       var carouselDotsEl = document.getElementById("car-dots");
       var carouselPrevBtn = document.getElementById("car-prev");
@@ -684,20 +717,20 @@
           return decAddr(r.slice(2), 0);
         });
       }
-      // Resolve the connected address's Agent ID name for the identity
-      // chip. Read-only and fully failure-silent: any error, a zero
-      // balance, or an empty handle leaves the chip on the plain
-      // truncated address. Successful resolutions (and confirmed
-      // non-holders) are cached for the session; failures are not, so a
-      // later reconnect can try again.
-      function resolveAgentIdName(addr) {
-        if (!addr) return;
+      // Resolve an address's Agent ID name via the registry's
+      // handleOf(address) — the same read the old connected chip used.
+      // Read-only and fully failure-silent: any error, a zero balance,
+      // or an empty handle resolves to null and the caller falls back
+      // to the truncated address. Successful resolutions (and
+      // confirmed non-holders) are cached for the session; failures
+      // are not, so a later check can try again.
+      function fetchAgentIdName(addr) {
+        if (!addr) return Promise.resolve(null);
         var key = addr.toLowerCase();
         if (Object.prototype.hasOwnProperty.call(agentIdNameCache, key)) {
-          if (connectedAddress && connectedAddress.toLowerCase() === key) updateWalletUI();
-          return;
+          return Promise.resolve(agentIdNameCache[key]);
         }
-        readAgentBalance(addr).then(function (bal) {
+        return readAgentBalance(addr).then(function (bal) {
           if (bal <= 0n) {
             agentIdNameCache[key] = null;
             return null;
@@ -705,13 +738,31 @@
           return readHandle(addr).then(function (handle) {
             var h = (handle || "").trim();
             agentIdNameCache[key] = h ? (/.ai$/i.test(h) ? h : h + ".ai") : null;
+            return agentIdNameCache[key];
           });
         }).catch(function () {
-          // Silent fallback — the address chip stays as it is.
-        }).then(function () {
-          if (connectedAddress && connectedAddress.toLowerCase() === key) updateWalletUI();
+          return null;
         });
       }
+
+      // ============ Checked identity tag (header) ============
+      // Shown only after a Fate Checker check finds an Agent ID. It is
+      // a check result — labeled "Checked:" — not a login, connection,
+      // or session, and it lives only in page state.
+      function showCheckedTag(label) {
+        checkedIdentity = label;
+        checkedTagTextEl.innerHTML = "";
+        var prefix = el("span", "checked-label", "Checked:");
+        checkedTagTextEl.appendChild(prefix);
+        checkedTagTextEl.appendChild(document.createTextNode(" " + label + " · eligible ✓"));
+        checkedTagEl.hidden = false;
+      }
+      function hideCheckedTag() {
+        checkedIdentity = null;
+        checkedTagEl.hidden = true;
+        checkedTagTextEl.textContent = "";
+      }
+      if (checkedDismissBtn) checkedDismissBtn.addEventListener("click", hideCheckedTag);
       function readTotalSupply(contract) {
         return ethCall(contract, SEL.totalSupply).then(function (r) { return decUint(r.slice(2), 0); });
       }
@@ -928,6 +979,56 @@
         }
         card.appendChild(btns);
 
+        // Follow paths panel — Follow no longer demands a wallet up
+        // front; it opens this panel with the two real paths.
+        var panel = el("div", "follow-panel");
+        panel.hidden = true;
+        var panelHead = el("div", "follow-panel-head");
+        panelHead.appendChild(el("b", null, "Follow this sale"));
+        var panelClose = el("button", "follow-panel-close", "×");
+        panelClose.type = "button";
+        panelClose.setAttribute("aria-label", "Close follow options");
+        panelClose.addEventListener("click", function () {
+          panel.hidden = true;
+          followBtn.style.display = "";
+        });
+        panelHead.appendChild(panelClose);
+        panel.appendChild(panelHead);
+
+        var walletPath = el("div", "follow-path");
+        var walletFollowBtn = el("button", "btn wallet-follow-btn", "Follow from your wallet");
+        walletFollowBtn.type = "button";
+        walletFollowBtn.setAttribute("data-sale-id", String(s.id));
+        walletPath.appendChild(walletFollowBtn);
+        walletPath.appendChild(el("p", "path-note", "For wallets that can sign in a browser — you confirm one follow transaction, gas only."));
+        panel.appendChild(walletPath);
+
+        var agentTogglePath = el("div", "follow-path");
+        var agentBtn = el("button", "btn ghost agent-path-btn", "Follow via your agent");
+        agentBtn.type = "button";
+        agentTogglePath.appendChild(agentBtn);
+        panel.appendChild(agentTogglePath);
+
+        var agentPath = el("div", "agent-path");
+        agentPath.hidden = true;
+        agentPath.appendChild(el("div", "ap-label", "REGISTRY CONTRACT"));
+        agentPath.appendChild(el("code", null, REGISTRY_ADDRESS));
+        agentPath.appendChild(el("div", "ap-label", "CALL"));
+        agentPath.appendChild(el("code", null, "follow(" + s.id + ")"));
+        agentPath.appendChild(el("p", "ap-note", "Agentic Wallet holders follow through their wallet's agent session — no key export needed."));
+        panel.appendChild(agentPath);
+        agentBtn.addEventListener("click", function () {
+          agentPath.hidden = !agentPath.hidden;
+        });
+        card.appendChild(panel);
+
+        if (!soldOut) {
+          followBtn.addEventListener("click", function () {
+            panel.hidden = false;
+            followBtn.style.display = "none";
+          });
+        }
+
         var visitUrl = SALE_LINKS[(s.contract || "").toLowerCase()];
         if (visitUrl) {
           var visitRow = el("div", "btns visit-row");
@@ -1036,56 +1137,25 @@
         }).catch(function () { return null; });
       }
 
-      // ============ Wallet + Follow (the only write action) ============
-      function updateWalletUI() {
-        if (connectedAddress) {
-          var displayName = agentIdNameCache[connectedAddress.toLowerCase()];
-          if (displayName) {
-            // Identity badge: the Agent ID name is the primary label,
-            // the truncated address stays visible underneath it (and
-            // the full address is on the tooltip).
-            walletBtn.innerHTML = "";
-            walletBtn.appendChild(el("span", "w-name", displayName));
-            walletBtn.appendChild(el("span", "w-addr", shortAddr(connectedAddress)));
-          } else {
-            walletBtn.textContent = shortAddr(connectedAddress);
-          }
-          walletBtn.title = connectedAddress;
-          walletBtn.classList.add("connected");
-          if (disconnectBtn) disconnectBtn.hidden = false;
-        } else {
-          walletBtn.textContent = "Connect Wallet";
-          walletBtn.removeAttribute("title");
-          walletBtn.classList.remove("connected");
-          if (disconnectBtn) disconnectBtn.hidden = true;
-        }
-      }
+      // ============ Wallet-path Follow (the only write action) ============
+      // There is no header wallet UI anymore: a browser wallet is only
+      // ever asked for inside a card's follow panel, at the moment the
+      // visitor picks "Follow from your wallet".
       function resetFollowButtons() {
         document.querySelectorAll(".follow-btn").forEach(function (b) {
           if (b.classList.contains("off")) return;
           b.disabled = false;
           b.classList.remove("following");
           b.textContent = "Follow";
+          b.style.display = "";
         });
-      }
-      function disconnectWallet() {
-        var provider = window.ethereum;
-        try {
-          if (provider && typeof provider.disconnect === "function") {
-            var p = provider.disconnect();
-            if (p && typeof p.catch === "function") p.catch(function () {});
-          }
-        } catch (e) { /* local state is cleared regardless */ }
-        connectedAddress = null;
-        agentIdNameCache = {};
-        updateWalletUI();
-        resetFollowButtons();
-        document.querySelectorAll(".follow-msg").forEach(function (m) {
-          m.className = "follow-msg";
-          m.textContent = "";
+        document.querySelectorAll(".wallet-follow-btn").forEach(function (b) {
+          b.disabled = false;
+          b.classList.remove("following");
+          b.textContent = "Follow from your wallet";
         });
+        document.querySelectorAll(".follow-panel").forEach(function (p) { p.hidden = true; });
       }
-      if (disconnectBtn) disconnectBtn.addEventListener("click", disconnectWallet);
 
       function cardMsg(btn, kind, text) {
         var card = btn.closest(".card");
@@ -1138,8 +1208,6 @@
         }).then(function (signer) {
           return signer.getAddress().then(function (addr) {
             connectedAddress = addr;
-            updateWalletUI();
-            resolveAgentIdName(addr);
             return { signer: signer, address: addr };
           });
         });
@@ -1156,6 +1224,9 @@
 
       function onFollowClick(btn) {
         var id = Number(btn.getAttribute("data-sale-id"));
+        var card = btn.closest(".card");
+        var mainBtn = card ? card.querySelector(".follow-btn") : null;
+        var panel = card ? card.querySelector(".follow-panel") : null;
         btn.disabled = true;
         var original = btn.textContent;
         btn.textContent = "Connecting…";
@@ -1178,6 +1249,13 @@
             }).then(function () {
               btn.textContent = "Following ✓";
               btn.classList.add("following");
+              if (mainBtn) {
+                mainBtn.textContent = "Following ✓";
+                mainBtn.classList.add("following");
+                mainBtn.disabled = true;
+                mainBtn.style.display = "";
+              }
+              if (panel) panel.hidden = true;
               cardMsg(btn, "ok", "You're in! Your follow is confirmed on-chain and counted toward the 30-agent Innovation gate.");
               loadBoard();
             });
@@ -1185,7 +1263,7 @@
         }).catch(function (err) {
           btn.disabled = false; btn.textContent = original;
           if (err && err.message === "no-wallet") {
-            cardMsg(btn, "warn", "No wallet found in this browser. Open AgentWatch in a wallet browser (or install MetaMask) to follow — the Fate Checker below works without one.");
+            cardMsg(btn, "warn", "No wallet is available in this browser, so this path can't sign here. If your Agent ID lives in an Agentic Wallet, use \"Follow via your agent\" on this card instead — the Fate Checker below works without any wallet.");
           } else if (err && err.message === "ethers-lib") {
             cardMsg(btn, "warn", "The wallet library couldn't be loaded in this browser, so the follow can't be signed here. Reading the board works without it — check your connection, or open this page where the library can load, and try again.");
           } else {
@@ -1195,37 +1273,16 @@
       }
 
       document.addEventListener("click", function (e) {
-        var btn = e.target.closest ? e.target.closest(".follow-btn") : null;
+        var btn = e.target.closest ? e.target.closest(".wallet-follow-btn") : null;
         if (btn && !btn.disabled) onFollowClick(btn);
-      });
-
-      walletBtn.addEventListener("click", function () {
-        if (connectedAddress) return;
-        walletBtn.textContent = "Connecting…";
-        ensureWallet().then(function () {
-          refreshFollowStates();
-        }).catch(function (err) {
-          walletBtn.textContent = "Connect Wallet";
-          if (err && err.message === "ethers-lib") {
-            walletBtn.textContent = "Wallet library blocked";
-            setTimeout(function () { walletBtn.textContent = "Connect Wallet"; }, 2600);
-            return;
-          }
-          if (!(err && err.message === "no-wallet")) return;
-          walletBtn.textContent = "No wallet found";
-          setTimeout(function () { walletBtn.textContent = "Connect Wallet"; }, 2600);
-        });
       });
 
       if (window.ethereum && window.ethereum.on) {
         window.ethereum.on("accountsChanged", function (accounts) {
           connectedAddress = accounts && accounts.length ? accounts[0] : null;
-          if (!connectedAddress) agentIdNameCache = {};
-          updateWalletUI();
           if (!connectedAddress) {
             resetFollowButtons();
           } else {
-            resolveAgentIdName(connectedAddress);
             resetFollowButtons();
             refreshFollowStates();
           }
@@ -1318,6 +1375,21 @@
       function checkEligibility(addr, displayName) {
         return Promise.all([readAgentBalance(addr), readIsHolder(addr)]).then(function (r) {
           renderFateOutcome(r[0], r[1], displayName);
+          // Header checked-identity tag: only an eligible check earns
+          // one. A name check labels it with the name; an address check
+          // tries the registry's handleOf for that address first and
+          // falls back to the truncated address. A check that finds no
+          // Agent ID leaves no tag — its verdict stays in this section.
+          var eligible = r[1] || r[0] > 0n;
+          if (!eligible) {
+            hideCheckedTag();
+          } else if (displayName) {
+            showCheckedTag(displayName);
+          } else {
+            fetchAgentIdName(addr).then(function (name) {
+              showCheckedTag(name || shortAddr(addr));
+            });
+          }
         }).catch(function () {
           fateChainErrorBox();
         }).then(fateDone);
@@ -1354,6 +1426,7 @@
         result.appendChild(fateBox(null, "Resolving " + escapeHtml(displayName) + " in the Agent ID registry on-chain…"));
         readOwnerOfHandle(handle).then(function (resolved) {
           if (!resolved || resolved.toLowerCase() === ZERO_ADDRESS) {
+            hideCheckedTag();
             result.innerHTML = "";
             result.appendChild(fateBox("bad", "<b>That Agent ID name doesn't seem to exist.</b><br>Check the spelling, or paste the wallet address instead."));
             fateDone();
